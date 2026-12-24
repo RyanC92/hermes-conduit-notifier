@@ -2354,8 +2354,39 @@ def test_conduit_profile_takes_a_desktop_ticket_only_for_its_own_profile(hermes,
             asyncio.run(api.core._conduit_route_profile(conn, None))
         assert refused.value.status_code == 403
     conn = own
-    without = types.SimpleNamespace(query_params={}, state=conn.state)
-    assert asyncio.run(api.core._conduit_route_profile(without, "home")) == "home"
+    assert asyncio.run(api.core._conduit_route_profile(conn, "work")) == "work"
+    # ?profile= reaches WS routes without Hermes' profile-scope check, so it
+    # needs the same ticket-home binding as ?conduit_profile=.
+    for principal in (state.native_http_principal, {}, None):
+        conn = types.SimpleNamespace(query_params={},
+                                     state=types.SimpleNamespace(native_http_principal=principal))
+        with pytest.raises(api.local_live.HTTPException) as refused:
+            asyncio.run(api.core._conduit_route_profile(conn, "home"))
+        assert refused.value.status_code == 403
+        assert refused.value.detail == api.core.CONDUIT_PROFILE_TICKET_REASON
+    own_profile = types.SimpleNamespace(query_params={}, state=state)
+    assert asyncio.run(api.core._conduit_route_profile(own_profile, "work")) == "work"
+    owner = types.SimpleNamespace(query_params={}, state=types.SimpleNamespace())
+    assert asyncio.run(api.core._conduit_route_profile(owner, "home")) == "home"
+    assert asyncio.run(api.core._conduit_route_profile(owner, None)) is None
+
+
+def test_a_native_ticket_profile_scope_applies_to_websocket_routes(client, monkeypatch, tmp_path):
+    monkeypatch.setattr(api.core, "_profile_dir", lambda name: tmp_path / name)
+    monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: str(tmp_path / "work"))
+    monkeypatch.setattr(api.terminals, "_why_not", lambda profile: (403, f"reached {profile}"))
+    with client.websocket_connect(f"{BASE}/terminals/socket?profile=home") as ws:
+        refused = ws.receive()
+    assert refused["type"] == "websocket.close"
+    assert refused["code"] == api.terminals.CLOSE_REFUSED
+    assert api.core.CONDUIT_PROFILE_TICKET_REASON in refused["reason"]
+    with client.websocket_connect(f"{BASE}/terminals/socket?profile=work") as ws:
+        reached = ws.receive()
+    assert reached["reason"] == "reached work"
+    monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: None)
+    with client.websocket_connect(f"{BASE}/terminals/socket?profile=home") as ws:
+        owner = ws.receive()
+    assert owner["reason"] == "reached home"
 
 
 def test_dashboard_profiles_is_a_capability():

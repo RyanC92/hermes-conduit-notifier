@@ -283,15 +283,20 @@ async def _conduit_route_profile(conn: HTTPConnection, profile: Optional[str]) -
     (?profile=). Raises HTTPException when the request can't act for it."""
     named = _single_query_param(conn.query_params, CONDUIT_PROFILE_PARAM)
     if named is None:
+        target = (profile or "").strip()
+    else:
+        if (profile or "").strip() and profile.strip() != named:
+            raise HTTPException(status_code=400, detail="profile and conduit_profile name different profiles")
+        target = named
+    # A native ticket is one profile's principal: it may name its own home, not another.
+    # ?profile= reaches WS routes too, where Hermes has no profile-scope middleware.
+    ticket_home = _native_ticket_home(conn)
+    if ticket_home is not None and target and not _job_profile_on_home(target, ticket_home):
+        raise HTTPException(status_code=403, detail=CONDUIT_PROFILE_TICKET_REASON)
+    if named is None:
         return profile
-    if (profile or "").strip() and profile.strip() != named:
-        raise HTTPException(status_code=400, detail="profile and conduit_profile name different profiles")
     if not named:
         return None
-    # A native ticket is one profile's principal: it may name its own home, not another.
-    ticket_home = _native_ticket_home(conn)
-    if ticket_home is not None and not (ticket_home and _job_profile_on_home(named, ticket_home)):
-        raise HTTPException(status_code=403, detail=CONDUIT_PROFILE_TICKET_REASON)
     if await _plugin_refused_on(named):
         raise HTTPException(status_code=404, detail="Plugin not found")
     return named
