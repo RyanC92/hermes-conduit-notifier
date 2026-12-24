@@ -291,7 +291,12 @@ async def _conduit_route_profile(conn: HTTPConnection, profile: Optional[str]) -
     # A native ticket is one profile's principal: it may name its own home, not another.
     # ?profile= reaches WS routes too, where Hermes has no profile-scope middleware.
     ticket_home = _native_ticket_home(conn)
-    if ticket_home is not None and target and not _job_profile_on_home(target, ticket_home):
+    # 'current' names the launch home (as at _forward_to_chats_gateway): its
+    # home is the ticket's only through _home_matches.
+    if target and target.lower() == "current":
+        if ticket_home is not None and not _home_matches(_calls_home(), ticket_home):
+            raise HTTPException(status_code=403, detail=CONDUIT_PROFILE_TICKET_REASON)
+    elif ticket_home is not None and target and not _job_profile_on_home(target, ticket_home):
         raise HTTPException(status_code=403, detail=CONDUIT_PROFILE_TICKET_REASON)
     if named is None:
         return profile
