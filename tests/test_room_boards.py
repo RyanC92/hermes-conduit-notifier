@@ -109,3 +109,23 @@ def test_the_plugin_keeps_a_board_only_for_a_room_it_runs(tmp_path, monkeypatch)
     assert plugin._save_room_board("away", BOARD) is False, "a room another host runs"
     assert plugin._save_room_board("chat", BOARD) is False
     assert [entry["profile"] for entry in kept_boards.RoomBoards(tmp_path).room("room-1")] == ["researcher"]
+
+
+def test_root_home_board_reads_answer_the_dashboard_owner_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(api.core, "_calls_home", lambda: tmp_path)
+    monkeypatch.setattr(api.core, "_profile_scope", lambda profile: contextlib.nullcontext())
+    monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: "/home/x/.hermes/profiles/work")
+    identity = api.core._plugin_package_module("room_identity")
+    monkeypatch.setattr(identity, "root_home", lambda home=None: tmp_path)
+    app = FastAPI()
+    app.include_router(api.router, prefix=BASE)
+    http = TestClient(app)
+    for path, params in (("/boards/rooms", {"room_id": "room-1"}),
+                         ("/boards/diffs", {"id": "diff-1"}),
+                         ("/boards/reviews", {"id": "review-1"})):
+        answer = http.get(f"{BASE}{path}", params=params)
+        assert answer.status_code == 403, f"{path} returned {answer.status_code}"
+        assert answer.headers["cache-control"] == "no-store"
+        assert "answers the dashboard's owner only" in answer.json()["detail"]
+    monkeypatch.setattr(api.core, "_native_ticket_home", lambda request: None)
+    assert http.get(f"{BASE}/boards/rooms", params={"room_id": "room-1"}).status_code == 200
