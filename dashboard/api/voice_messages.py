@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, Request, Response
 
-from . import chats, core, watch_jobs
+from . import chats, core, watch_jobs, workspace
 
 logger = logging.getLogger(__name__)
 router = core.router
@@ -241,6 +241,8 @@ def accept(body: Any, profile: Optional[str]) -> Dict[str, Any]:
                 raise _bad("path must be the voice message's file on this host")
         except OSError:
             raise core.TokenError(404, "The voice message's file isn't on this host")
+        if not workspace._host_file_check(profile)(message["path"]):
+            raise _bad("path must be the voice message's file in this profile's workspace")
         if sum(1 for kept in _messages.values() if not kept["outcome"]) >= MAX_WRITING:
             raise core.TokenError(503, "Hermes is still writing out other voice messages; try again shortly")
         _limiter.acquire(core._limiter_key(profile))

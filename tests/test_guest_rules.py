@@ -209,8 +209,22 @@ def test_a_guest_runs_no_commands_code_or_jobs_unless_the_owner_turns_it_on(ledg
 
     records = sys.modules["conduit_push.guest_records"].GuestRecords(tmp_path, profile_names=set)
     records.update("g-a", commands=True)
-    for name in ("terminal", "execute_code", "cronjob_manage"):
+    for name in ("terminal", "execute_code", "cronjob_manage", "browser_exec", "codemode", "delegate_task"):
         assert not _blocked(_tool("api_priv_a", name, {"command": "ls"})), name
+
+
+def test_host_exec_tools_are_gated_by_the_commands_switch(ledger, home, tmp_path):
+    """browser_exec, codemode and delegate_task run on the host, directly or through Tool Search."""
+    ledger.begin("turn-0918", "g-a", "api_priv_a", "laifu")
+    for name in ("browser_exec", "codemode", "delegate_task"):
+        result = _tool("api_priv_a", name, {"code": "x"})
+        assert _blocked(result) and result["message"] == f"{name} {COMMANDS_OFF}", name
+        bridged = _tool("api_priv_a", "tool_call", {"name": name, "arguments": {}})
+        assert _blocked(bridged) and bridged["message"] == f"{name} {COMMANDS_OFF}", name
+    sys.modules["conduit_push.guest_records"].GuestRecords(tmp_path, profile_names=set).update("g-a", commands=True)
+    for name in ("browser_exec", "codemode", "delegate_task"):
+        assert not _blocked(_tool("api_priv_a", name, {"code": "x"})), name
+        assert not _blocked(_tool("api_priv_a", "tool_call", {"name": name, "arguments": {}})), name
 
 
 def test_a_guests_background_child_keeps_their_rules_after_the_turn_ends(ledger, home, tmp_path):

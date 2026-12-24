@@ -80,6 +80,14 @@ class FakeBroker:
 def broker(monkeypatch, tmp_path):
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setattr(api.core, "_profile_scope", lambda _profile: contextlib.nullcontext())
+    files = types.ModuleType("hermes_cli.web_routers.files")
+    files._fs_backend = lambda profile: None
+    files._fs_profile_home = lambda profile: None
+    files._is_sensitive_path = lambda path: False
+    monkeypatch.setitem(sys.modules, "hermes_cli.web_routers.files", files)
+    server_files = types.ModuleType("hermes_cli.web_server_files")
+    server_files._managed_files_policy = lambda *a, **k: types.SimpleNamespace(locked_root=tmp_path)
+    monkeypatch.setitem(sys.modules, "hermes_cli.web_server_files", server_files)
     fake = FakeBroker()
     own = api.core._plugin_package_module
     monkeypatch.setattr(api.core, "_plugin_package_module", lambda name: fake if name == "work_broker" else own(name))
@@ -302,6 +310,24 @@ def test_a_link_isnt_followed(client, broker, body, tmp_path):
     link = tmp_path / "voice-message-link.m4a"
     link.symlink_to(body["path"])
     assert client.post(f"{BASE}/voice-messages", json={**body, "path": str(link)}).status_code == 400
+
+
+def test_a_recording_past_the_managed_boundary_is_not_transcribed(client, broker, body, monkeypatch, tmp_path):
+    outside = tmp_path.parent / f"outside-{tmp_path.name}"
+    outside.mkdir(exist_ok=True)
+    audio = outside / "voice-message-20261223-101700.m4a"
+    audio.write_bytes(b"audio")
+    heard = []
+    monkeypatch.setattr(voice, "heard", lambda path: heard.append(path) or "Hi")
+    answer = client.post(f"{BASE}/voice-messages", json={**body, "path": str(audio)})
+    assert answer.status_code == 400 and "workspace" in answer.json()["detail"]
+    assert heard == [] and not voice._messages and not broker.sent
+    # A sensitive file inside the boundary is refused the same way.
+    monkeypatch.setitem(sys.modules, "hermes_cli.web_routers.files", types.SimpleNamespace(
+        _fs_backend=lambda profile: None, _fs_profile_home=lambda profile: None,
+        _is_sensitive_path=lambda path: path == pathlib.Path(body["path"])))
+    assert client.post(f"{BASE}/voice-messages", json=body).status_code == 400
+    assert heard == [] and not voice._messages
 
 
 def test_a_host_that_cant_send_says_so_before_taking_it(client, broker, body):

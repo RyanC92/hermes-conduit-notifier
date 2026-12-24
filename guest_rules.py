@@ -45,7 +45,7 @@ GUEST_CONDUIT_TOOLS: frozenset[str] = frozenset({show_tool.TOOL_NAME, chat_done_
 # Hermes' tools that run things on the host: a guest's turn has them only with the owner's ``commands`` switch on.
 # A scheduled job runs later as the owner, with none of the guest's rules.
 COMMAND_TOOLS: frozenset[str] = frozenset({"terminal", "process_manage", "execute_code", "cronjob_manage",
-                                           "computer_use"})
+                                           "computer_use", "browser_exec", "codemode", "delegate_task"})
 # Hermes' file tools: with the switch off, kept out of the Hermes root.
 FILE_TOOLS: frozenset[str] = frozenset({"read_file", "write_file", "patch", "search_files"})
 COMMANDS_BLOCK = ("{tool} isn't available in this chat: running commands, code and scheduled jobs on this "
